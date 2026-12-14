@@ -1,0 +1,9 @@
+Logit (ENAHO 2024, n = 26945 hogares de entrenamiento). Pseudo R² de McFadden = 0.238.
+- Vivir en Lima Metropolitana (frente a la Costa) aumenta las odds de pobreza (OR = 2.82, p < 0.001).
+- Un aumento de 1 desviación estándar en MIEPERHO aumenta las odds de pobreza (OR = 2.53, p < 0.001).
+- Un aumento de 1 desviación estándar en EDUC_MAX_HOGAR reduce las odds de pobreza (OR = 0.64, p < 0.001).
+- Vivir en Sierra (frente a la Costa) aumenta las odds de pobreza (OR = 1.50, p < 0.001).
+- Un aumento de 1 desviación estándar en INTERNET reduce las odds de pobreza (OR = 0.71, p < 0.001).
+- Un aumento de 1 desviación estándar en JEFE_EDUC reduce las odds de pobreza (OR = 0.74, p < 0.001).
+- Un aumento de 1 desviación estándar en P104 reduce las odds de pobreza (OR = 0.75, p < 0.001).
+- Vivir en Selva (frente a la Costa) reduce las odds de pobreza (OR = 0.76, p < 0.001).
