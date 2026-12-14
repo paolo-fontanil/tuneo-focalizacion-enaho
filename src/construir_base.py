@@ -1,0 +1,163 @@
+"""
+Construye la base de hogares para la focalización de la pobreza (proxy means test)
+a partir de la ENAHO (INEI), años 2019, 2020 y 2024.
+
+Módulos usados:
+  01  Características de la vivienda y del hogar  (Enaho01-AAAA-100.csv)
+  02  Características de los miembros del hogar    (Enaho01-AAAA-200.csv)
+  03  Educación                                    (Enaho01A-AAAA-300.csv)
+  34  Sumaria (pobreza, factor de expansión)       (Sumaria-AAAA.csv)
+
+Regla clave: solo se usan variables OBSERVABLES (vivienda, servicios, activos,
+demografía, educación). No se usan ingreso ni gasto, porque la pobreza monetaria
+se calcula con el gasto per cápita: usarlos sería fuga de información.
+
+Uso:  python src/construir_base.py --datos datos/originales --salida datos/procesados
+"""
+import argparse
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+LLAVE = ["CONGLOME", "VIVIENDA", "HOGAR"]
+ANIOS = [2019, 2020, 2024]
+
+
+def leer(ruta, columnas):
+    """Lee solo las columnas pedidas (las que existan) de un CSV de la ENAHO."""
+    cab = pd.read_csv(ruta, nrows=0, encoding="latin-1").columns
+    cols = [c for c in columnas if c in cab]
+    d = pd.read_csv(ruta, usecols=cols, encoding="latin-1", low_memory=False)
+    for c in d.columns:
+        if not pd.api.types.is_numeric_dtype(d[c]):
+            d[c] = pd.to_numeric(d[c].astype(str).str.strip().replace("", np.nan), errors="coerce")
+    return d
+
+
+def num(s):
+    return pd.to_numeric(s, errors="coerce")
+
+
+def construir_anio(carpeta: Path, anio: int) -> pd.DataFrame:
+    # ---------- Sumaria: variable objetivo, factor de expansión, diseño muestral ----------
+    su = leer(carpeta / f"Sumaria-{anio}.csv",
+              LLAVE + ["UBIGEO", "DOMINIO", "ESTRATO", "MIEPERHO", "POBREZA", "FACTOR07"])
+    su = su.dropna(subset=["POBREZA"])
+    su["POBRE"] = (su["POBREZA"] <= 2).astype(int)            # 1 = pobre (extremo o no extremo)
+    su["POBRE_EXTREMO"] = (su["POBREZA"] == 1).astype(int)
+
+    # ---------- Módulo 100: vivienda, servicios y activos ----------
+    v = leer(carpeta / f"Enaho01-{anio}-100.csv",
+             LLAVE + ["RESULT", "P101", "P102", "P103", "P103A", "P104", "P105A", "P110",
+                      "P111A", "P1121", "P113A", "P1141", "P1142", "P1143", "P1144", "P114B1"])
+    v = v[v["RESULT"].isin([1, 2])].drop(columns="RESULT")     # encuestas completas/incompletas
+
+    # ---------- Módulo 200: miembros del hogar ----------
+    m = leer(carpeta / f"Enaho01-{anio}-200.csv",
+             LLAVE + ["CODPERSO", "P203", "P204", "P207", "P208A"])
+    m = m[m["P204"] == 1]                                      # solo miembros del hogar
+    m["EDAD"] = num(m["P208A"])
+    g = m.groupby(LLAVE)
+    dem = pd.DataFrame({
+        "N_MENORES_6": g["EDAD"].apply(lambda e: (e < 6).sum()),
+        "N_MENORES_14": g["EDAD"].apply(lambda e: (e < 14).sum()),
+        "N_MAYORES_65": g["EDAD"].apply(lambda e: (e >= 65).sum()),
+        "N_EDAD_TRABAJAR": g["EDAD"].apply(lambda e: ((e >= 14) & (e < 65)).sum()),
+    }).reset_index()
+    jefe = m[m["P203"] == 1][LLAVE + ["P207", "EDAD"]].rename(
+        columns={"P207": "JEFE_SEXO", "EDAD": "JEFE_EDAD"}).drop_duplicates(LLAVE)
+
+    # ---------- Módulo 300: educación ----------
+    e = leer(carpeta / f"Enaho01A-{anio}-300.csv", LLAVE + ["CODPERSO", "P301A", "P302"])
+    e = e.merge(m[LLAVE + ["CODPERSO", "P203", "EDAD"]], on=LLAVE + ["CODPERSO"], how="inner")
+    ej = e[e["P203"] == 1][LLAVE + ["P301A", "P302"]].rename(
+        columns={"P301A": "JEFE_EDUC", "P302": "JEFE_LEE"}).drop_duplicates(LLAVE)
+    adultos = e[e["EDAD"] >= 15]
+    emax = adultos.groupby(LLAVE)["P301A"].max().rename("EDUC_MAX_HOGAR").reset_index()
+
+    # ---------- Unión ----------
+    d = (su.merge(v, on=LLAVE, how="inner")
+           .merge(dem, on=LLAVE, how="left")
+           .merge(jefe, on=LLAVE, how="left")
+           .merge(ej, on=LLAVE, how="left")
+           .merge(emax, on=LLAVE, how="left"))
+    d["ANIO"] = anio
+    return d
+
+
+def variables_derivadas(d: pd.DataFrame) -> pd.DataFrame:
+    d = d.copy()
+    d["UBIGEO"] = d["UBIGEO"].astype(int).astype(str).str.zfill(6)
+    d["DEPARTAMENTO"] = d["UBIGEO"].str[:2]
+    d["AREA_RURAL"] = (d["ESTRATO"] >= 6).astype(int)           # estratos 6-8 = rural (INEI)
+    d["REGION_NATURAL"] = d["DOMINIO"].map({1: "Costa", 2: "Costa", 3: "Costa", 4: "Sierra",
+                                             5: "Sierra", 6: "Sierra", 7: "Selva", 8: "Lima Metropolitana"})
+    d["PERSONAS_POR_HABITACION"] = d["MIEPERHO"] / d["P104"].clip(lower=1)
+    d["RATIO_DEPENDENCIA"] = (d["N_MENORES_14"] + d["N_MAYORES_65"]) / d["N_EDAD_TRABAJAR"].clip(lower=1)
+    # Servicios y activos como indicadores 0/1
+    d["AGUA_RED_PUBLICA"] = d["P110"].isin([1, 2]).astype(int)
+    d["DESAGUE_RED_PUBLICA"] = (d["P111A"] == 1).astype(int)
+    d["ELECTRICIDAD"] = (d["P1121"] == 1).astype(int)
+    d["COCINA_GAS_O_ELEC"] = d["P113A"].isin([1, 2]).astype(int)   # 1 electricidad, 2 gas (GLP)
+    d["COCINA_LENIA_BOSTA"] = d["P113A"].isin([5, 6, 7]).astype(int)
+    d["CELULAR"] = (d["P1142"] == 1).astype(int)
+    # ARMONIZACIÓN: en 2019-2020 P1144 = "¿Conexión a Internet?"; en 2024 P1144 pasa a
+    # "Conexión a Internet (fijo/móvil)" (90 % de hogares) y la conexión fija se registra en P114B1.
+    # Para comparar entre años se usa la conexión FIJA: P1144 (2019-2020) y P114B1 (2024).
+    fija_2024 = (d["P114B1"] == 1) if "P114B1" in d else False
+    d["INTERNET"] = np.where(d["ANIO"] >= 2024, fija_2024, d["P1144"] == 1).astype(int)
+    d["TV_CABLE"] = (d["P1143"] == 1).astype(int)
+    d["TELEFONO_FIJO"] = (d["P1141"] == 1).astype(int)
+    for c in ["JEFE_EDUC", "EDUC_MAX_HOGAR"]:                  # 99 = sin información
+        d[c] = d[c].where(d[c] != 99)
+    d["JEFE_MUJER"] = (d["JEFE_SEXO"] == 2).astype(int)
+    d["JEFE_ANALFABETO"] = (d["JEFE_LEE"] == 2).astype(int)
+    return d
+
+
+CATEGORICAS = ["P101", "P102", "P103", "P103A", "P105A", "REGION_NATURAL"]
+NUMERICAS = ["MIEPERHO", "P104", "PERSONAS_POR_HABITACION", "N_MENORES_6", "N_MENORES_14",
+             "N_MAYORES_65", "RATIO_DEPENDENCIA", "JEFE_EDAD", "JEFE_EDUC", "EDUC_MAX_HOGAR",
+             "AREA_RURAL", "AGUA_RED_PUBLICA", "DESAGUE_RED_PUBLICA", "ELECTRICIDAD",
+             "COCINA_GAS_O_ELEC", "COCINA_LENIA_BOSTA", "CELULAR", "INTERNET", "TV_CABLE",
+             "TELEFONO_FIJO", "JEFE_MUJER", "JEFE_ANALFABETO"]
+DISENO = ["ANIO", "CONGLOME", "VIVIENDA", "HOGAR", "UBIGEO", "DEPARTAMENTO", "ESTRATO", "FACTOR07"]
+OBJETIVO = ["POBRE", "POBRE_EXTREMO", "POBREZA"]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--datos", default="datos/originales")
+    ap.add_argument("--salida", default="datos/procesados")
+    a = ap.parse_args()
+    carpeta, salida = Path(a.datos), Path(a.salida)
+    salida.mkdir(parents=True, exist_ok=True)
+
+    partes, bitacora = [], []
+    for anio in ANIOS:
+        d = construir_anio(carpeta, anio)
+        bitacora.append({"anio": anio, "hogares_unidos": len(d)})
+        partes.append(d)
+    d = variables_derivadas(pd.concat(partes, ignore_index=True))
+    for c in CATEGORICAS:
+        if pd.api.types.is_numeric_dtype(d[c]):
+            d[c] = d[c].astype("Int64").astype(str).replace("<NA>", "NA")
+        else:
+            d[c] = d[c].fillna("NA").astype(str)
+    antes = len(d)
+    d = d.dropna(subset=["JEFE_EDAD"])          # el resto de faltantes se imputa dentro del pipeline
+    final = d[DISENO + OBJETIVO + NUMERICAS + CATEGORICAS]
+    final.to_csv(salida / "enaho_hogares_pmt_2019_2020_2024.csv", index=False)
+
+    bit = pd.DataFrame(bitacora)
+    bit.loc[len(bit)] = {"anio": "eliminados sin datos del jefe", "hogares_unidos": antes - len(d)}
+    bit.to_csv(salida / "bitacora_construccion.csv", index=False)
+    print(bit.to_string(index=False))
+    print(final.groupby("ANIO").agg(hogares=("POBRE", "size"), pobres_muestra=("POBRE", "mean")).round(3))
+    w = final.groupby("ANIO").apply(lambda x: np.average(x["POBRE"], weights=x["FACTOR07"] * 1))
+    print("Tasa de pobreza ponderada por hogares (FACTOR07):\n", w.round(3))
+
+
+if __name__ == "__main__":
+    main()
