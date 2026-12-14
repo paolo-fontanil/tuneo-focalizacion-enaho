@@ -43,7 +43,7 @@ optuna.logging.set_verbosity(optuna.logging.WARNING)
 SEMILLA = 2024
 N_JOBS = 2
 PRESUPUESTO = 25
-DATOS = Path("datos/procesados/enaho_hogares_pmt_2019_2020_2024.csv")
+DATOS = Path("datos/procesados/enaho_hogares_pmt.csv")
 SALIDA = Path("resultados")
 SALIDA.mkdir(exist_ok=True)
 

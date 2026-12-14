@@ -1,6 +1,6 @@
 """
 Construye la base de hogares para la focalización de la pobreza (proxy means test)
-a partir de la ENAHO (INEI), años 2019, 2020, 2024 y 2025.
+a partir de la ENAHO (INEI), años 2004 a 2025 (serie comparable del INEI).
 
 Módulos usados:
   01  Características de la vivienda y del hogar  (Enaho01-AAAA-100.csv)
@@ -20,8 +20,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+import lector_enaho as le
+
 LLAVE = ["CONGLOME", "VIVIENDA", "HOGAR"]
-ANIOS = [2019, 2020, 2024, 2025]
+ANIOS = list(range(2004, 2026))                 # serie comparable de pobreza del INEI
 
 
 def leer(ruta, columnas):
@@ -44,20 +46,20 @@ def num(s):
 
 def construir_anio(carpeta: Path, anio: int) -> pd.DataFrame:
     # ---------- Sumaria: variable objetivo, factor de expansión, diseño muestral ----------
-    su = leer(carpeta / f"Sumaria-{anio}.csv",
+    su = le.leer(carpeta, anio, "sum",
               LLAVE + ["UBIGEO", "DOMINIO", "ESTRATO", "MIEPERHO", "POBREZA", "FACTOR07"])
     su = su.dropna(subset=["POBREZA"])
     su["POBRE"] = (su["POBREZA"] <= 2).astype(int)            # 1 = pobre (extremo o no extremo)
     su["POBRE_EXTREMO"] = (su["POBREZA"] == 1).astype(int)
 
     # ---------- Módulo 100: vivienda, servicios y activos ----------
-    v = leer(carpeta / f"Enaho01-{anio}-100.csv",
+    v = le.leer(carpeta, anio, "100",
              LLAVE + ["RESULT", "P101", "P102", "P103", "P103A", "P104", "P105A", "P110",
-                      "P111A", "P1121", "P113A", "P1141", "P1142", "P1143", "P1144", "P114B1"])
+                      "P111A", "P111", "P1121", "P113A", "P1141", "P1142", "P1143", "P1144", "P114B1"])
     v = v[v["RESULT"].isin([1, 2])].drop(columns="RESULT")     # encuestas completas/incompletas
 
     # ---------- Módulo 200: miembros del hogar ----------
-    m = leer(carpeta / f"Enaho01-{anio}-200.csv",
+    m = le.leer(carpeta, anio, "200",
              LLAVE + ["CODPERSO", "P203", "P204", "P207", "P208A"])
     m = m[m["P204"] == 1]                                      # solo miembros del hogar
     m["EDAD"] = num(m["P208A"])
@@ -72,7 +74,7 @@ def construir_anio(carpeta: Path, anio: int) -> pd.DataFrame:
         columns={"P207": "JEFE_SEXO", "EDAD": "JEFE_EDAD"}).drop_duplicates(LLAVE)
 
     # ---------- Módulo 300: educación ----------
-    e = leer(carpeta / f"Enaho01A-{anio}-300.csv", LLAVE + ["CODPERSO", "P301A", "P302"])
+    e = le.leer(carpeta, anio, "300", LLAVE + ["CODPERSO", "P301A", "P302"])
     e = e.merge(m[LLAVE + ["CODPERSO", "P203", "EDAD"]], on=LLAVE + ["CODPERSO"], how="inner")
     ej = e[e["P203"] == 1][LLAVE + ["P301A", "P302"]].rename(
         columns={"P301A": "JEFE_EDUC", "P302": "JEFE_LEE"}).drop_duplicates(LLAVE)
@@ -100,16 +102,27 @@ def variables_derivadas(d: pd.DataFrame) -> pd.DataFrame:
     d["RATIO_DEPENDENCIA"] = (d["N_MENORES_14"] + d["N_MAYORES_65"]) / d["N_EDAD_TRABAJAR"].clip(lower=1)
     # Servicios y activos como indicadores 0/1
     d["AGUA_RED_PUBLICA"] = d["P110"].isin([1, 2]).astype(int)
-    d["DESAGUE_RED_PUBLICA"] = (d["P111A"] == 1).astype(int)
+    # Desagüe: hasta 2011 la pregunta es P111; desde 2012, P111A (código 1 = red pública dentro de la vivienda en ambas)
+    desague = d["P111A"].fillna(d["P111"]) if "P111" in d else d["P111A"]
+    d["DESAGUE_RED_PUBLICA"] = (desague == 1).astype(int)
     d["ELECTRICIDAD"] = (d["P1121"] == 1).astype(int)
-    d["COCINA_GAS_O_ELEC"] = d["P113A"].isin([1, 2]).astype(int)   # 1 electricidad, 2 gas (GLP)
-    d["COCINA_LENIA_BOSTA"] = d["P113A"].isin([5, 6, 7]).astype(int)
+    # Combustible: en 2004-2006 los códigos son 1 electricidad, 2 gas, 3 kerosene, 4 carbón, 5 leña, 6 otro;
+    # desde 2007: 1 electricidad, 2 gas GLP, 3 gas natural, 4 kerosene, 5 carbón, 6 leña, 7 otro (cuestionarios del INEI)
+    antiguo = d["ANIO"] <= 2006
+    d["COCINA_GAS_O_ELEC"] = d["P113A"].isin([1, 2]).astype(int)
+    d["COCINA_LENIA_BOSTA"] = np.where(antiguo, d["P113A"].isin([4, 5, 6]), d["P113A"].isin([5, 6, 7])).astype(int)
+    # En la ENAHO 2004 falta P113A en la mitad de los hogares: se deja como faltante, no como «no cocina con gas/leña»
+    for c in ["COCINA_GAS_O_ELEC", "COCINA_LENIA_BOSTA"]:
+        d[c] = d[c].astype(float).where(d["P113A"].notna() | (d["ANIO"] != 2004))
+    # Paredes: en 2004-2006 «adobe o tapia» es un solo código (3) y el resto se corre un lugar; se llevan a los códigos de 2007+
+    d["P102"] = np.where(antiguo, d["P102"].map({1: 1, 2: 2, 3: 3, 4: 5, 5: 6, 6: 7, 7: 8, 8: 9}), d["P102"])
     d["CELULAR"] = (d["P1142"] == 1).astype(int)
     # ARMONIZACIÓN: en 2019-2020 P1144 = "¿Conexión a Internet?"; en 2024 P1144 pasa a
     # "Conexión a Internet (fijo/móvil)" (90 % de hogares) y la conexión fija se registra en P114B1.
-    # Para comparar entre años se usa la conexión FIJA: P1144 (2019-2020) y P114B1 (2024-2025).
-    fija_2024 = (d["P114B1"] == 1) if "P114B1" in d else False
-    d["INTERNET"] = np.where(d["ANIO"] >= 2024, fija_2024, d["P1144"] == 1).astype(int)
+    # Para comparar entre años se usa la conexión FIJA: P1144 (2004-2022) y P114B1 (2023-2025).
+    # El cambio de la pregunta ocurre en la ENAHO 2023 (P1144 pasa de 51 % a 88 % de hogares; aparece P114B1).
+    fija = (d["P114B1"] == 1) if "P114B1" in d else False
+    d["INTERNET"] = np.where(d["ANIO"] >= 2023, fija, d["P1144"] == 1).astype(int)
     d["TV_CABLE"] = (d["P1143"] == 1).astype(int)
     d["TELEFONO_FIJO"] = (d["P1141"] == 1).astype(int)
     for c in ["JEFE_EDUC", "EDUC_MAX_HOGAR"]:                  # 99 = sin información
@@ -151,7 +164,7 @@ def main():
     antes = len(d)
     d = d.dropna(subset=["JEFE_EDAD"])          # el resto de faltantes se imputa dentro del pipeline
     final = d[DISENO + OBJETIVO + NUMERICAS + CATEGORICAS]
-    final.to_csv(salida / "enaho_hogares_pmt_2019_2020_2024.csv", index=False)
+    final.to_csv(salida / "enaho_hogares_pmt.csv", index=False)
 
     bit = pd.DataFrame(bitacora)
     bit.loc[len(bit)] = {"anio": "eliminados sin datos del jefe", "hogares_unidos": antes - len(d)}

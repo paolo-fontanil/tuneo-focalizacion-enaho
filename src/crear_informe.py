@@ -58,7 +58,7 @@ md("""## 2. Datos y formulación
 - **No** se usan ingreso ni gasto: la pobreza se calcula con el gasto, sería fuga de información.
 - **Diseño muestral:** pliegues por **conglomerado** y métricas de focalización ponderadas con `FACTOR07`.""")
 
-code("""d = pd.read_csv("datos/procesados/enaho_hogares_pmt_2019_2020_2024.csv", low_memory=False)
+code("""d = pd.read_csv("datos/procesados/enaho_hogares_pmt.csv", low_memory=False)
 pers = d.groupby("ANIO").apply(lambda x: np.average(x.POBRE, weights=x.FACTOR07 * x.MIEPERHO))
 puno = d[d.DEPARTAMENTO == 21].groupby("ANIO").apply(lambda x: np.average(x.POBRE, weights=x.FACTOR07 * x.MIEPERHO))
 pd.DataFrame({"hogares": d.groupby("ANIO").size(), "pobreza_personas_%": (pers * 100).round(1),
