@@ -1,0 +1,10 @@
+{
+  "hogares_2024": 33691,
+  "entrenamiento": 26945,
+  "prueba": 6746,
+  "conglomerados_entrenamiento": 4278,
+  "conglomerados_prueba": 1081,
+  "tasa_pobreza_prueba_ponderada": 0.21373217968119973,
+  "variables": 28,
+  "minutos_totales": 17.553847630818684
+}
