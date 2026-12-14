@@ -27,7 +27,7 @@ Los microdatos no se incluyen en el repositorio (son del INEI); se descargan con
 ## Cómo reproducirlo (Windows, CMD)
 
 ```
-git clone https://github.com/USUARIO/tuneo-focalizacion-enaho.git
+git clone https://github.com/paolo-fontanil/tuneo-focalizacion-enaho.git
 cd tuneo-focalizacion-enaho
 python -m venv .venv
 .venv\Scripts\activate
@@ -75,7 +75,7 @@ figuras/                   gráficos del informe
 
 ## Disponibilidad de datos y código
 
-Datos: ENAHO, INEI (https://proyectos.inei.gob.pe/microdatos/), acceso público. Código: este repositorio (licencia MIT).
+Datos: ENAHO, INEI (https://proyectos.inei.gob.pe/microdatos/), acceso público. Código: https://github.com/paolo-fontanil/tuneo-focalizacion-enaho (licencia MIT). Informe con todas las figuras: `informe.html`.
 
 ## Licencia
 
