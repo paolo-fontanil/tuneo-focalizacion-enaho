@@ -1,0 +1,7 @@
+# Microdatos del INEI: se descargan con src/descargar_enaho.py
+datos/originales/
+datos/procesados/*.csv
+!datos/procesados/bitacora_construccion.csv
+__pycache__/
+.venv/
+.ipynb_checkpoints/
