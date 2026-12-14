@@ -4,7 +4,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-CODIGOS = {2019: 687, 2020: 737, 2024: 966}            # código de la encuesta en el INEI
+CODIGOS = {2019: 687, 2020: 737, 2024: 966, 2025: 1031}            # código de la encuesta en el INEI
 MODULOS = ["01", "02", "03", "34"]
 URL = "https://proyectos.inei.gob.pe/iinei/srienaho/descarga/CSV/{c}-Modulo{m}.zip"
 DESTINO = Path("datos/originales")

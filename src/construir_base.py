@@ -1,6 +1,6 @@
 """
 Construye la base de hogares para la focalización de la pobreza (proxy means test)
-a partir de la ENAHO (INEI), años 2019, 2020 y 2024.
+a partir de la ENAHO (INEI), años 2019, 2020, 2024 y 2025.
 
 Módulos usados:
   01  Características de la vivienda y del hogar  (Enaho01-AAAA-100.csv)
@@ -21,17 +21,20 @@ import numpy as np
 import pandas as pd
 
 LLAVE = ["CONGLOME", "VIVIENDA", "HOGAR"]
-ANIOS = [2019, 2020, 2024]
+ANIOS = [2019, 2020, 2024, 2025]
 
 
 def leer(ruta, columnas):
     """Lee solo las columnas pedidas (las que existan) de un CSV de la ENAHO."""
-    cab = pd.read_csv(ruta, nrows=0, encoding="latin-1").columns
+    sep = ";" if ";" in open(ruta, encoding="latin-1").readline() else ","   # desde 2025 el INEI usa ";"
+    cab = pd.read_csv(ruta, nrows=0, encoding="latin-1", sep=sep).columns
     cols = [c for c in columnas if c in cab]
-    d = pd.read_csv(ruta, usecols=cols, encoding="latin-1", low_memory=False)
+    d = pd.read_csv(ruta, usecols=cols, encoding="latin-1", low_memory=False, sep=sep)
     for c in d.columns:
         if not pd.api.types.is_numeric_dtype(d[c]):
-            d[c] = pd.to_numeric(d[c].astype(str).str.strip().replace("", np.nan), errors="coerce")
+            # desde 2025 los decimales vienen con coma ("87,28")
+            d[c] = pd.to_numeric(d[c].astype(str).str.strip().str.replace(",", ".", regex=False)
+                                 .replace("", np.nan), errors="coerce")
     return d
 
 
@@ -104,7 +107,7 @@ def variables_derivadas(d: pd.DataFrame) -> pd.DataFrame:
     d["CELULAR"] = (d["P1142"] == 1).astype(int)
     # ARMONIZACIÓN: en 2019-2020 P1144 = "¿Conexión a Internet?"; en 2024 P1144 pasa a
     # "Conexión a Internet (fijo/móvil)" (90 % de hogares) y la conexión fija se registra en P114B1.
-    # Para comparar entre años se usa la conexión FIJA: P1144 (2019-2020) y P114B1 (2024).
+    # Para comparar entre años se usa la conexión FIJA: P1144 (2019-2020) y P114B1 (2024-2025).
     fija_2024 = (d["P114B1"] == 1) if "P114B1" in d else False
     d["INTERNET"] = np.where(d["ANIO"] >= 2024, fija_2024, d["P1144"] == 1).astype(int)
     d["TV_CABLE"] = (d["P1143"] == 1).astype(int)
