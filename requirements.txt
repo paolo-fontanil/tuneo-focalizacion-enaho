@@ -1,0 +1,8 @@
+pandas>=2.2
+numpy>=1.26
+scikit-learn>=1.5
+scipy>=1.11
+optuna>=4.0
+matplotlib>=3.8
+jupyter>=1.0
+statsmodels>=0.14
