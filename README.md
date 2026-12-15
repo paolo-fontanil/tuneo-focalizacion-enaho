@@ -2,6 +2,7 @@
 
 **Curso:** Ciencia de Datos I – FINESI, Universidad Nacional del Altiplano (Puno) · **Docente:** Fred Torres Cruz
 **Estudiante:** Carlos Paolo Fontanil Barrera (código 161578) · **Tema asignado:** Búsqueda de hiperparámetros (Semana 14)
+**Video de la exposición:** [https://youtu.be/AWZHJNkQBG0](https://youtu.be/AWZHJNkQBG0)
 
 ## Problema
 
