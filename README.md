@@ -48,6 +48,8 @@ python src\crear_informe.py
 Después abre `informe.ipynb` en **Positron** y ejecútalo: lee los resultados de `resultados/` y
 genera todas las tablas y figuras. Semilla fija: `2024`.
 
+**Demo del video:** `src/demo_video.py` (bloques `# %%` para ejecutar en Positron desde la raíz del repositorio; tarda 5–8 min). Compara por defecto, malla, aleatoria, Optuna y reducción sucesiva, con validación anidada y curva de cobertura.
+
 ## Diseño
 
 | Decisión | Por qué |
