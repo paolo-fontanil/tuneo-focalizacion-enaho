@@ -97,6 +97,20 @@ figuras/                   gráficos del informe
 
 Nota: los archivos `07_*` corresponden a la primera versión del análisis temporal (corte dentro de muestra); la versión corregida es `18_temporal_corregido.csv` y `18b_temporal_sensibilidad_corregida.csv`.
 
+## Despliegue del modelo
+
+`src/despliegue/` lleva el PMT a un servicio que un programa social podría usar:
+
+```bash
+python src/despliegue/entrenar_modelo.py      # entrena con la ENAHO 2024 y guarda modelos/ (≈ 1 min)
+pip install streamlit
+streamlit run src/despliegue/app.py           # abre el servicio en el navegador
+```
+
+1. **Entrenar y guardar**: el modelo (`modelos/modelo_pmt_2024.joblib`), su ficha (`ficha_modelo.json`: datos, variables, hiperparámetros, métricas en prueba y punto de corte) y los puntajes fuera de pliegue que sirven para recalibrar el corte. El corte se fija con puntajes fuera de pliegue, nunca con los del propio ajuste.
+2. **Servir**: la aplicación puntúa un hogar desde un formulario o un padrón completo en CSV (`datos/ejemplo_padron.csv`, 300 hogares de prueba), marca a los elegibles según la cobertura del programa y descarga los resultados.
+3. **Mantener**: recalibra el corte con la tasa de pobreza de la ENAHO más reciente y recuerda cuándo reentrenar (caída del AUC, cambios de cuestionario, errores por subgrupo).
+
 ## Disponibilidad de datos y código
 
 Datos: ENAHO, INEI (https://proyectos.inei.gob.pe/microdatos/), acceso público. Código: https://github.com/paolo-fontanil/tuneo-focalizacion-enaho (licencia MIT). Informe con todas las figuras: `informe.html`.
